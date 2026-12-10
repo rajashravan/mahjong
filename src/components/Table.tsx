@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Meld } from '../engine/scoring'
 import { type GameState, HUMAN, meldTiles, seatWind } from '../engine/table'
-import { WIND_CN, WIND_NAMES } from '../engine/tiles'
+import { WIND_NAMES } from '../engine/tiles'
+import { Tile, type TileSize } from './Tile'
 
 export function FlowerGroup({ s, seat, size }: { s: GameState; seat: number; size: TileSize }) {
   const p = s.players[seat]
@@ -9,58 +10,40 @@ export function FlowerGroup({ s, seat, size }: { s: GameState; seat: number; siz
   const sw = seatWind(s, seat)
   const sets = [34, 38].filter((b) => p.flowers.filter((k) => k >= b && k < b + 4).length === 4)
   return (
-    <div className="flowers" title={`Bonus tiles: set aside when drawn, with a replacement drawn. A flower or season numbered ${sw + 1} matches this ${WIND_NAMES[sw]} seat: +1 faan.`}>
-      <span className="flowers-label">Flowers</span>
-      <div className="flowers-tiles">
-        {p.flowers.map((k) => {
-          const mine = (k - 34) % 4 === sw || sets.some((b) => k >= b && k < b + 4)
-          return (
-            <Tile
-              key={k}
-              kind={k}
-              size={size}
-              className={mine ? 'is-seat-flower' : ''}
-              badge={mine ? <span className="flower-badge">+1</span> : undefined}
-            />
-          )
-        })}
-      </div>
+    <div
+      className="flowers"
+      title={`Flowers: bonus tiles, set aside when drawn and replaced. A flower or season numbered ${sw + 1} matches the ${WIND_NAMES[sw]} seat for +1 faan.`}
+    >
+      {p.flowers.map((k) => {
+        const mine = (k - 34) % 4 === sw || sets.some((b) => k >= b && k < b + 4)
+        return <Tile key={k} kind={k} size={size} className={mine ? 'is-seat-flower' : ''} badge={mine ? <span className="flower-badge">+1</span> : undefined} />
+      })}
     </div>
   )
 }
-import { Tile, type TileSize } from './Tile'
 
 export function MeldView({ m, size = 'sm', hint }: { m: Meld; size?: TileSize; hint?: boolean }) {
   const tiles = meldTiles(m)
   return (
     <div className={`meld ${m.concealed ? 'is-concealed' : ''}`} title={m.concealed ? 'Concealed kong' : `${m.type[0].toUpperCase()}${m.type.slice(1)}`}>
       {tiles.map((k, i) => (
-        <Tile
-          key={i}
-          kind={k}
-          size={size}
-          hint={hint}
-          back={m.concealed && (i === 0 || i === 3)}
-          className={m.claimed === k && !m.concealed && i === tiles.indexOf(k) ? 'is-claimed' : ''}
-        />
+        <Tile key={i} kind={k} size={size} hint={hint} back={m.concealed && (i === 0 || i === 3)} />
       ))}
     </div>
   )
 }
 
-function SeatBadge({ s, seat }: { s: GameState; seat: number }) {
+function SeatLabel({ s, seat, you }: { s: GameState; seat: number; you?: boolean }) {
   const w = seatWind(s, seat)
-  const p = s.players[seat]
-  const active = s.turn === seat && (s.phase === 'act' || s.phase === 'draw')
+  const active = s.turn === seat && s.phase === 'act'
   return (
-    <div className={`seat-badge ${active ? 'is-active' : ''}`}>
-      <span className={`wind-chip ${w === 0 ? 'is-dealer' : ''}`} title={`${WIND_NAMES[w]} seat${w === 0 ? ' (dealer)' : ''}`}>
-        {WIND_CN[w]}
-      </span>
-      <div className="seat-meta">
-        <span className="seat-name">{p.name}</span>
-        <span className="seat-points">{p.points.toLocaleString()} pts</span>
-      </div>
+    <div className={`area-label ${active ? 'is-active' : ''}`}>
+      {active && <span className="turn-dot" />}
+      {you ? 'Your hand' : s.players[seat].name}
+      <span className="sep">·</span>
+      {WIND_NAMES[w]}
+      {w === 0 && <span className="dealer-tag">dealer</span>}
+      {!you && <span className="pts">{s.players[seat].points}</span>}
     </div>
   )
 }
@@ -71,8 +54,8 @@ function Opponent({ s, seat, pos, open }: { s: GameState; seat: number; pos: 'to
   const tiles = reveal ? [...p.hand].sort((a, b) => a - b) : p.hand
   return (
     <div className={`opponent opp-${pos}`}>
-      <SeatBadge s={s} seat={seat} />
-      <div className="opp-hand">
+      <SeatLabel s={s} seat={seat} />
+      <div className={`opp-hand ${reveal ? 'is-open' : ''}`}>
         {tiles.map((k, i) => (
           <Tile key={i} kind={k} back={!reveal} size="xs" />
         ))}
@@ -91,7 +74,7 @@ function Opponent({ s, seat, pos, open }: { s: GameState; seat: number; pos: 'to
 
 function Pond({ s, seat, pos }: { s: GameState; seat: number; pos: string }) {
   const p = s.players[seat]
-  const last = s.lastDiscard?.from === seat && s.phase === 'claims'
+  const last = s.lastDiscard?.from === seat && (s.phase === 'claims' || s.phase === 'over')
   return (
     <div className={`pond pond-${pos}`}>
       {p.discards.map((k, i) => (
@@ -101,29 +84,21 @@ function Pond({ s, seat, pos }: { s: GameState; seat: number; pos: string }) {
   )
 }
 
-function Compass({ s }: { s: GameState }) {
-  const posOf = ['bottom', 'right', 'top', 'left']
-  return (
-    <div className="compass">
-      {[0, 1, 2, 3].map((seat) => {
-        const w = seatWind(s, seat)
-        const active = s.turn === seat && s.phase !== 'over'
-        return (
-          <span key={seat} className={`compass-wind cw-${posOf[seat]} ${active ? 'is-active' : ''} ${w === 0 ? 'is-dealer' : ''}`}>
-            {WIND_CN[w]}
-          </span>
-        )
-      })}
-      <div className="compass-center">
-        <span className="round-glyph">{WIND_CN[s.prevailing]}</span>
-        <span className="round-label">{WIND_NAMES[s.prevailing]} round</span>
-        <span className="wall-count">{s.wall.length} left</span>
-      </div>
-    </div>
-  )
+export interface TileMark {
+  tone: 'best' | 'ok' | 'close' | 'bad'
+  label?: string
 }
 
-export function Felt({ s, showBots, banner }: { s: GameState; showBots: boolean; banner?: ReactNode }) {
+interface HandProps {
+  hints: boolean
+  marks?: Map<number, TileMark>
+  selected?: number
+  canDiscard: boolean
+  onDiscard: (k: number) => void
+  onHover: (k: number | undefined) => void
+}
+
+export function Felt({ s, showBots, banner, ...hand }: { s: GameState; showBots: boolean; banner?: ReactNode } & HandProps) {
   return (
     <div className="felt">
       <div className="felt-texture" />
@@ -133,74 +108,54 @@ export function Felt({ s, showBots, banner }: { s: GameState; showBots: boolean;
       <div className="center">
         <Pond s={s} seat={2} pos="top" />
         <Pond s={s} seat={3} pos="left" />
-        <Compass s={s} />
+        <div className="inscription">
+          <span className="inscription-main">{WIND_NAMES[s.prevailing]} round</span>
+          <span className="inscription-sub">{s.wall.length} tiles left</span>
+        </div>
         <Pond s={s} seat={1} pos="right" />
         <Pond s={s} seat={HUMAN} pos="bottom" />
       </div>
+      <HandRack s={s} {...hand} />
       {banner}
     </div>
   )
 }
 
-export interface TileMark {
-  tone: 'best' | 'ok' | 'close' | 'bad'
-  label?: string
-}
-
-export function HandRack({
-  s,
-  hints,
-  marks,
-  selected,
-  canDiscard,
-  onDiscard,
-  onHover,
-}: {
-  s: GameState
-  hints: boolean
-  marks?: Map<number, TileMark>
-  selected?: number
-  canDiscard: boolean
-  onDiscard: (k: number) => void
-  onHover: (k: number | undefined) => void
-}) {
+function HandRack({ s, hints, marks, selected, canDiscard, onDiscard, onHover }: { s: GameState } & HandProps) {
   const p = s.players[HUMAN]
-  const sorted = [...p.hand].sort((a, b) => a - b)
-  let drawn: number | undefined
-  if (s.turn === HUMAN && s.drawn !== undefined && s.phase === 'act' && sorted.includes(s.drawn)) {
-    sorted.splice(sorted.indexOf(s.drawn), 1)
-    drawn = s.drawn
-  }
-  const list = drawn === undefined ? sorted : [...sorted, drawn]
+  const list = handOrder(s)
+  const hasDrawn = s.turn === HUMAN && s.drawn !== undefined && s.phase === 'act'
   return (
-    <div className="rack">
-      <div className="rack-top">
-        <SeatBadge s={s} seat={HUMAN} />
-        <div className="rack-melds">
-          {p.melds.map((m, i) => (
-            <MeldView key={i} m={m} size="sm" hint={hints} />
-          ))}
-          <FlowerGroup s={s} seat={HUMAN} size="sm" />
+    <div className="you">
+      <SeatLabel s={s} seat={HUMAN} you />
+      <div className="you-row">
+        <div className="hand">
+          {list.map((k, i) => {
+            const mark = marks?.get(k)
+            const isDrawn = hasDrawn && i === list.length - 1
+            return (
+              <Tile
+                key={`${i}-${k}`}
+                kind={k}
+                size="lg"
+                hint={hints}
+                className={`${isDrawn ? 'is-drawn' : ''} ${selected === i ? 'is-selected' : ''} ${mark ? `mark-${mark.tone}` : ''}`}
+                onClick={canDiscard ? () => onDiscard(k) : undefined}
+                onMouseEnter={() => onHover(k)}
+                onMouseLeave={() => onHover(undefined)}
+                badge={mark?.label ? <span className={`tile-badge tone-${mark.tone}`}>{mark.label}</span> : undefined}
+              />
+            )
+          })}
         </div>
-      </div>
-      <div className="hand">
-        {list.map((k, i) => {
-          const mark = marks?.get(k)
-          const isDrawn = drawn !== undefined && i === list.length - 1
-          return (
-            <Tile
-              key={`${i}-${k}`}
-              kind={k}
-              size="lg"
-              hint={hints}
-              className={`${isDrawn ? 'is-drawn' : ''} ${selected === i ? 'is-selected' : ''} ${mark ? `mark-${mark.tone}` : ''}`}
-              onClick={canDiscard ? () => onDiscard(k) : undefined}
-              onMouseEnter={() => onHover(k)}
-              onMouseLeave={() => onHover(undefined)}
-              badge={mark?.label ? <span className={`tile-badge tone-${mark.tone}`}>{mark.label}</span> : undefined}
-            />
-          )
-        })}
+        {(p.melds.length > 0 || p.flowers.length > 0) && (
+          <div className="you-melds">
+            {p.melds.map((m, i) => (
+              <MeldView key={i} m={m} size="md" hint={hints} />
+            ))}
+            <FlowerGroup s={s} seat={HUMAN} size="md" />
+          </div>
+        )}
       </div>
     </div>
   )

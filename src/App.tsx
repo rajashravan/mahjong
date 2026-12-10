@@ -3,7 +3,7 @@ import { CoachPanel, type Feedback } from './components/CoachPanel'
 import { Drills } from './components/Drills'
 import { Learn } from './components/Learn'
 import { ResultPanel, SettingsModal, StatsModal, Toggle } from './components/Modals'
-import { Felt, HandRack, handOrder, type TileMark } from './components/Table'
+import { Felt, handOrder, type TileMark } from './components/Table'
 import { Tile } from './components/Tile'
 import { claimAdvice, claimLabel, evaluateDiscards, fmtTiles, gradeDiscard, tileReason } from './engine/coach'
 import { gameReducer, newGame, waitingOnHuman } from './engine/game'
@@ -276,7 +276,17 @@ export function App() {
       {tab === 'play' && (
         <main className="main">
           <div className="table-wrap">
-            <Felt s={s} showBots={prefs.showBots} banner={s.phase === 'over' && s.result ? <ResultPanel s={s} onNext={nextHand} recap={recap} /> : undefined} />
+            <Felt
+              s={s}
+              showBots={prefs.showBots}
+              banner={s.phase === 'over' && s.result ? <ResultPanel s={s} onNext={nextHand} recap={recap} /> : undefined}
+              hints={prefs.hints}
+              marks={marks}
+              selected={selected}
+              canDiscard={myTurn}
+              onDiscard={discard}
+              onHover={setHover}
+            />
             <ActionBar
               s={s}
               myTurn={myTurn}
@@ -288,15 +298,6 @@ export function App() {
               onWin={() => dispatch({ type: 'WIN' })}
               onKong={(k) => dispatch({ type: 'KONG', kind: k })}
               onClaim={claim}
-            />
-            <HandRack
-              s={s}
-              hints={prefs.hints}
-              marks={marks}
-              selected={selected}
-              canDiscard={myTurn}
-              onDiscard={discard}
-              onHover={setHover}
             />
           </div>
           {prefs.beginner && (
@@ -369,9 +370,9 @@ function ActionBar({
     return (
       <div className="action-bar is-claim">
         <div className="claim-tile">
-          <Tile kind={k} size="md" />
-          <span>
-            {s.players[from].name} {s.phase === 'robkong' ? 'is adding to a kong' : 'discarded'} <b>{tileName(k)}</b>
+          <Tile kind={k} size="sm" />
+          <span className="prompt-text">
+            {s.players[from].name} {s.phase === 'robkong' ? 'is adding to a kong:' : 'discarded'} {tileName(k)}
           </span>
         </div>
         <div className="action-btns">
@@ -391,7 +392,7 @@ function ActionBar({
   if (myTurn)
     return (
       <div className="action-bar">
-        <span className="turn-text">{s.mustDiscard ? 'Discard a tile to finish your claim.' : 'Your turn: click a tile to discard it.'}</span>
+        <span className="prompt-text">{s.mustDiscard ? 'Discard a tile to finish your claim' : 'Your turn: pick a tile to discard'}</span>
         <div className="action-btns">
           {kongs.map((kg) => (
             <button key={kg.kind} className="btn btn-claim" onClick={() => onKong(kg.kind)}>
@@ -409,7 +410,7 @@ function ActionBar({
     )
   return (
     <div className="action-bar is-idle">
-      <span className="turn-text muted">{s.phase === 'over' ? 'Hand over' : `${s.players[s.turn].name} is playing…`}</span>
+      <span className="prompt-text is-waiting">{s.phase === 'over' ? 'Hand over' : `${s.players[s.turn].name} is playing…`}</span>
     </div>
   )
 }

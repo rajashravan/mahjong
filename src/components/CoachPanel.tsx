@@ -83,7 +83,7 @@ function FeedbackCard({ f }: { f: Feedback }) {
         <span className={`grade-dot grade-${f.grade}`} />
         <strong>{f.title || GRADE_TEXT[f.grade]}</strong>
       </div>
-      {(f.chosen !== undefined || f.best !== undefined) && (
+      {f.grade !== 'correct' && (f.chosen !== undefined || f.best !== undefined) && (
         <div className="feedback-tiles">
           {f.chosen !== undefined && (
             <div>
@@ -91,7 +91,7 @@ function FeedbackCard({ f }: { f: Feedback }) {
               <Tile kind={f.chosen} size="sm" />
             </div>
           )}
-          {f.best !== undefined && f.best !== f.chosen && f.grade !== 'correct' && (
+          {f.best !== undefined && f.best !== f.chosen && (
             <div>
               <span className="muted small">Coach</span>
               <Tile kind={f.best} size="sm" />
@@ -122,7 +122,7 @@ function QuizPrompt({ text, onPeek }: { text: string; onPeek: () => void }) {
 
 function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] }) {
   const best = evals[0]
-  const top = evals.slice(0, 5)
+  const top = evals.slice(0, 3)
   const hovered = hover !== undefined ? evals.find((e) => e.kind === hover) : undefined
   const focus = hovered ?? best
   const now = best.shanten
@@ -267,14 +267,18 @@ function Watching({ s }: { s: GameState }) {
 function PlanCard({ s }: { s: GameState }) {
   const o = faanOutlook(s, HUMAN)
   const min = s.rules.minFaan
+  const goal = o.lines.find((l) => !l.secured && l.faan >= 3) ?? o.lines.find((l) => !l.secured)
   return (
-    <section className="coach-card">
-      <div className="plan-head">
-        <h3>Faan plan</h3>
+    <details className="coach-card plan-card">
+      <summary className="plan-head">
+        <div>
+          <h3>Faan plan</h3>
+          <span className="muted small">{goal ? `Aim: ${goal.label} (+${goal.faan})` : 'Tap to see your faan sources'}</span>
+        </div>
         <span className={`faan-meter ${o.secured >= min ? 'is-ok' : ''}`}>
-          {o.secured} / {min} secured
+          {o.secured} secured · need {min}
         </span>
-      </div>
+      </summary>
       <ul className="plan">
         {o.lines.map((l, i) => (
           <li key={i} className={l.secured ? 'is-secured' : ''}>
@@ -286,7 +290,7 @@ function PlanCard({ s }: { s: GameState }) {
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   )
 }
 
