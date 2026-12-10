@@ -132,7 +132,7 @@ function glyph(text: string, color: string, size = 42, y = 54) {
   )
 }
 
-const FLOWER_COLORS = ['#c2416b', '#7b4bb3', '#c98a12', GREEN]
+const FLOWER_COLORS = ['#d0457a', '#8a4fc4', '#d08a10', '#2c8a4e']
 
 function face(k: number): ReactNode {
   if (k < 27) {
@@ -159,14 +159,29 @@ function face(k: number): ReactNode {
     )
   }
   const i = (k - 34) % 4
+  const c = FLOWER_COLORS[i]
+  const season = k >= 38
   return (
     <g>
-      {glyph(tileGlyph(k), FLOWER_COLORS[i], 34, 52)}
-      <text x={8} y={16} fontSize={13} fontWeight={700} fontFamily="Inter, sans-serif" fill={k < 38 ? RED : BLUE}>
+      {season ? (
+        <g>
+          {Array.from({ length: 8 }, (_, j) => (
+            <rect key={j} x={29} y={7} width={2.4} height={6} rx={1.2} fill="#d99a1e" transform={`rotate(${j * 45} 30.2 20)`} />
+          ))}
+          <circle cx={30.2} cy={20} r={6.5} fill="#e8a91f" />
+        </g>
+      ) : (
+        <g>
+          {Array.from({ length: 5 }, (_, j) => (
+            <ellipse key={j} cx={30} cy={13.5} rx={4.6} ry={6.5} fill={c} opacity={0.9} transform={`rotate(${j * 72} 30 20)`} />
+          ))}
+          <circle cx={30} cy={20} r={3.2} fill="#f2c94c" />
+        </g>
+      )}
+      {glyph(tileGlyph(k), c, 28, 62)}
+      <text x={6} y={14} fontSize={12} fontWeight={800} fontFamily="Inter, sans-serif" fill={season ? BLUE : RED}>
         {i + 1}
       </text>
-      <circle cx={46} cy={66} r={5} fill={FLOWER_COLORS[i]} opacity={0.35} />
-      <circle cx={46} cy={66} r={2.2} fill={FLOWER_COLORS[i]} />
     </g>
   )
 }

@@ -134,7 +134,12 @@ button.tile:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
 .tile-row { display: flex; gap: 2px; flex-wrap: wrap; }
 .meld { display: inline-flex; gap: 1px; padding: 2px; border-radius: 6px; background: rgba(0, 0, 0, 0.18); }
 .meld.is-concealed { background: rgba(0, 0, 0, 0.3); }
-.flowers { display: inline-flex; gap: 2px; padding: 2px 4px; border-radius: 6px; background: rgba(226, 196, 132, 0.12); }
+.flowers { display: inline-flex; flex-direction: column; gap: 3px; padding: 3px 6px 4px; border-radius: 8px; background: rgba(208, 69, 122, 0.14); border: 1px solid rgba(208, 69, 122, 0.35); }
+.flowers-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #f0a5c4; }
+.flowers-tiles { display: flex; gap: 2px; }
+.tile.is-bonus:not(.is-back) { background: linear-gradient(165deg, #fff8fb 10%, #f6e3ea); }
+.tile.is-seat-flower { box-shadow: 0 0 0 2px var(--gold), 0 var(--d) 0 var(--jade-2); }
+.flower-badge { position: absolute; top: -7px; right: -7px; padding: 0 4px; border-radius: 999px; font-size: 9px; font-weight: 800; background: var(--gold); color: #2a1c05; line-height: 14px; }
 
 /* ---------- felt ---------- */
 .felt {

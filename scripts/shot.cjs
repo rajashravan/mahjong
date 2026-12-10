@@ -64,6 +64,8 @@ app.whenReady().then(async () => {
   await snap('10-drill-names')
   await click('.tabs button', 'Learn')
   await snap('11-learn')
+  await js(`[...document.querySelectorAll('.gallery-label')].find(e=>e.textContent.includes('Flowers')).scrollIntoView({block:'center'})`)
+  await snap('11b-learn-flowers')
   await js(`document.getElementById('learn-faan').scrollIntoView()`)
   await snap('12-learn-faan')
   await click('.tabs button', 'Play')

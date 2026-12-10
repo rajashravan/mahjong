@@ -2,6 +2,32 @@ import type { ReactNode } from 'react'
 import type { Meld } from '../engine/scoring'
 import { type GameState, HUMAN, meldTiles, seatWind } from '../engine/table'
 import { WIND_CN, WIND_NAMES } from '../engine/tiles'
+
+export function FlowerGroup({ s, seat, size }: { s: GameState; seat: number; size: TileSize }) {
+  const p = s.players[seat]
+  if (!p.flowers.length) return null
+  const sw = seatWind(s, seat)
+  const sets = [34, 38].filter((b) => p.flowers.filter((k) => k >= b && k < b + 4).length === 4)
+  return (
+    <div className="flowers" title={`Bonus tiles: set aside when drawn, with a replacement drawn. A flower or season numbered ${sw + 1} matches this ${WIND_NAMES[sw]} seat: +1 faan.`}>
+      <span className="flowers-label">Flowers</span>
+      <div className="flowers-tiles">
+        {p.flowers.map((k) => {
+          const mine = (k - 34) % 4 === sw || sets.some((b) => k >= b && k < b + 4)
+          return (
+            <Tile
+              key={k}
+              kind={k}
+              size={size}
+              className={mine ? 'is-seat-flower' : ''}
+              badge={mine ? <span className="flower-badge">+1</span> : undefined}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 import { Tile, type TileSize } from './Tile'
 
 export function MeldView({ m, size = 'sm', hint }: { m: Meld; size?: TileSize; hint?: boolean }) {
@@ -56,13 +82,7 @@ function Opponent({ s, seat, pos, open }: { s: GameState; seat: number; pos: 'to
           {p.melds.map((m, i) => (
             <MeldView key={i} m={m} size="xs" />
           ))}
-          {p.flowers.length > 0 && (
-            <div className="flowers">
-              {p.flowers.map((k) => (
-                <Tile key={k} kind={k} size="xs" />
-              ))}
-            </div>
-          )}
+          <FlowerGroup s={s} seat={seat} size="xs" />
         </div>
       )}
     </div>
@@ -160,13 +180,7 @@ export function HandRack({
           {p.melds.map((m, i) => (
             <MeldView key={i} m={m} size="sm" hint={hints} />
           ))}
-          {p.flowers.length > 0 && (
-            <div className="flowers">
-              {p.flowers.map((k) => (
-                <Tile key={k} kind={k} size="sm" hint={hints} />
-              ))}
-            </div>
-          )}
+          <FlowerGroup s={s} seat={HUMAN} size="sm" />
         </div>
       </div>
       <div className="hand">
