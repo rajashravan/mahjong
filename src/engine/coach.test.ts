@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviseDiscard, evaluateDiscards, gradeAdvice } from './coach'
+import { adviseDiscard, evaluateDiscards, gradeAdvice, strategy } from './coach'
 import { newGame } from './game'
 import { type GameState, HUMAN } from './table'
 
@@ -60,5 +60,30 @@ describe('discard advice', () => {
     const a = adviseDiscard(s, HUMAN, evaluateDiscards(s, HUMAN))
     // Discarding either honor leaves a ready hand with live waits.
     expect(a.pick.effShanten).toBe(0)
+  })
+})
+
+describe('long-term strategy', () => {
+  const at = (hand: string, minFaan: number) => {
+    const s = table(hand)
+    s.rules = { ...s.rules, minFaan }
+    return strategy(s, HUMAN)
+  }
+
+  it('goes one-suit when most tiles are one suit and the minimum is not met', () => {
+    const st = at('1234567s 99s 3p 5m 77z 1z', 3)
+    expect(st.title).toBe('Mixed one suit in Bamboo')
+    expect(st.dump).toEqual(h('5m 3p'))
+    expect(st.target).toBeGreaterThanOrEqual(3)
+  })
+
+  it('plays for speed once the minimum is already covered', () => {
+    expect(at('1234567s 99s 3p 5m 77z 1z', 0).title).toBe('Speed: win fast')
+  })
+
+  it('goes all pungs with five pairs spread across suits', () => {
+    const st = at('11m 55m 2m 22p 9p 6p 33s 4s 77z', 3)
+    expect(st.title).toBe('All pungs')
+    expect(st.steps.join(' ')).toMatch(/Never chow/)
   })
 })

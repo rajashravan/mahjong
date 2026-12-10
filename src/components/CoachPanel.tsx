@@ -1,9 +1,10 @@
-import { type ClaimAdvice, type DiscardAdvice, type DiscardEval, riskLabel, safetyReason, faanOutlook, fmtTiles, type Grade, safestTiles, shantenLabel, threats, tileReason } from '../engine/coach'
+import type { ReactNode } from 'react'
+import { strategy, type ClaimAdvice, type DiscardAdvice, type DiscardEval, riskLabel, safetyReason, faanOutlook, fmtTiles, type Grade, safestTiles, shantenLabel, threats, tileReason } from '../engine/coach'
 import type { Score } from '../engine/scoring'
 import { type GameState, HUMAN } from '../engine/table'
 import { tileName, tileShort } from '../engine/tiles'
 import { pct, type Stats } from '../state/store'
-import { Tile } from './Tile'
+import { Tile, TileRow } from './Tile'
 
 export interface Feedback {
   grade: Grade
@@ -55,13 +56,13 @@ export function CoachPanel(p: Props) {
       <div className="coach-body">
         {p.feedback && <FeedbackCard f={p.feedback} />}
 
-        {myTurn && p.evals && p.advice && (reveal ? <TurnCoach {...p} evals={p.evals} advice={p.advice} /> : <QuizPrompt text="Pick your discard, then I'll grade it." onPeek={p.onPeek} />)}
+        {myTurn && p.evals && p.advice && (reveal ? <TurnCoach {...p} evals={p.evals} advice={p.advice} plan={p.s.phase !== 'over' ? <PlanCard s={p.s} /> : null} /> : <QuizPrompt text="Pick your discard, then I'll grade it." onPeek={p.onPeek} />)}
 
         {p.claim && (reveal ? <ClaimCoach s={p.s} a={p.claim} /> : <QuizPrompt text="Claim it or pass? Decide, then I'll tell you what I'd do." onPeek={p.onPeek} />)}
 
         {!myTurn && !p.claim && p.s.phase !== 'over' && <Watching s={p.s} />}
 
-        {p.s.phase !== 'over' && <PlanCard s={p.s} />}
+        {p.s.phase !== 'over' && !(myTurn && p.evals && p.advice && reveal) && <PlanCard s={p.s} />}
         {p.s.phase !== 'over' && <DefenseCard s={p.s} reveal={reveal} />}
       </div>
 
@@ -121,7 +122,7 @@ function QuizPrompt({ text, onPeek }: { text: string; onPeek: () => void }) {
   )
 }
 
-function TurnCoach({ s, evals, advice, selfWin, hover }: Props & { evals: DiscardEval[]; advice: DiscardAdvice }) {
+function TurnCoach({ s, evals, advice, selfWin, hover, plan }: Props & { evals: DiscardEval[]; advice: DiscardAdvice; plan: ReactNode }) {
   const best = advice.pick
   const showRisk = advice.threat >= 0.6
   const top = [best, ...evals.filter((e) => e.kind !== best.kind)].slice(0, showRisk ? 4 : 3)
@@ -129,6 +130,13 @@ function TurnCoach({ s, evals, advice, selfWin, hover }: Props & { evals: Discar
   const focus = hovered ?? best
   const now = advice.fastest.shanten
   const ready = focus.waits && focus.effShanten === 0
+  const st = strategy(s, HUMAN)
+  const onPlan = evals.find((e) => st.dump.includes(e.kind) && e.effShanten === focus.effShanten && e.metric >= focus.metric * 0.8)
+  const planNote = st.dump.includes(focus.kind)
+    ? `Fits your plan (${st.title}): it's a tile you want gone.`
+    : onPlan && advice.mode === 'attack' && focus.effShanten > 0
+      ? `Plan option: ${tileShort(onPlan.kind)} is nearly as fast and moves you toward ${st.title}.`
+      : undefined
   return (
     <>
       {selfWin && (
@@ -166,6 +174,7 @@ function TurnCoach({ s, evals, advice, selfWin, hover }: Props & { evals: Discar
         </div>
         <ul className="why">
           <li>{advice.mode !== 'attack' ? safetyReason(s, HUMAN, focus.kind) : tileReason(s, HUMAN, focus.kind)}.</li>
+          {planNote && <li>{planNote}</li>}
           {showRisk && <li className={focus.danger >= 0.4 ? 'neg' : ''}>Deal-in risk: {riskLabel(focus.danger).toLowerCase()}.</li>}
           {hovered && hovered.kind !== best.kind && <li>Best is {tileShort(best.kind)}: {best.effShanten === 0 ? `${fmtTiles(best.winTiles ?? 0)} to win` : `accepts ${best.total}`}.</li>}
           {focus.shanten === 0 && focus.effShanten > 0 && <li>Ready, but no wait reaches the {s.rules.minFaan}-faan minimum yet.</li>}
@@ -188,6 +197,7 @@ function TurnCoach({ s, evals, advice, selfWin, hover }: Props & { evals: Discar
           )
         )}
       </section>
+      {plan}
       <section className="coach-card">
         <h3>Your options</h3>
         <table className="options">
@@ -277,31 +287,52 @@ function Watching({ s }: { s: GameState }) {
 
 function PlanCard({ s }: { s: GameState }) {
   const o = faanOutlook(s, HUMAN)
+  const st = strategy(s, HUMAN)
   const min = s.rules.minFaan
-  const goal = o.lines.find((l) => !l.secured && l.faan >= 3) ?? o.lines.find((l) => !l.secured)
   return (
-    <details className="coach-card plan-card">
-      <summary className="plan-head">
+    <section className="coach-card plan-card">
+      <div className="plan-head">
         <div>
-          <h3>Faan plan</h3>
-          <span className="muted small">{goal ? `Aim: ${goal.label} (+${goal.faan})` : 'Tap to see your faan sources'}</span>
+          <span className="eyebrow">Long-term plan</span>
+          <h3 className="plan-title">{st.title}</h3>
         </div>
-        <span className={`faan-meter ${o.secured >= min ? 'is-ok' : ''}`}>
-          {o.secured} secured · need {min}
+        <span className={`faan-meter ${o.secured >= min ? 'is-ok' : ''}`} title="Faan locked in vs. the table minimum">
+          {o.secured} / {min} faan
         </span>
-      </summary>
-      <ul className="plan">
-        {o.lines.map((l, i) => (
-          <li key={i} className={l.secured ? 'is-secured' : ''}>
-            <span className="plan-faan">+{l.faan}</span>
-            <div>
-              <strong>{l.label}</strong>
-              <span className="muted small">{l.detail}</span>
-            </div>
-          </li>
+      </div>
+      <div className="plan-label">Why</div>
+      <ul className="why">
+        {st.why.map((l, i) => (
+          <li key={i}>{l}</li>
         ))}
       </ul>
-    </details>
+      <div className="plan-label">How</div>
+      <ol className="plan-steps">
+        {st.steps.map((l, i) => (
+          <li key={i}>{l}</li>
+        ))}
+      </ol>
+      {st.dump.length > 0 && (
+        <div className="plan-dump">
+          <span className="muted small">Get rid of</span>
+          <TileRow kinds={st.dump} size="xs" />
+        </div>
+      )}
+      <details className="plan-sources">
+        <summary className="muted small">All faan sources</summary>
+        <ul className="plan">
+          {o.lines.map((l, i) => (
+            <li key={i} className={l.secured ? 'is-secured' : ''}>
+              <span className="plan-faan">+{l.faan}</span>
+              <div>
+                <strong>{l.label}</strong>
+                <span className="muted small">{l.detail}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
   )
 }
 

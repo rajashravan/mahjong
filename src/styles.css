@@ -488,3 +488,12 @@ button.tile:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
   .points-table { grid-template-columns: repeat(6, 1fr); }
   .action-bar { flex-direction: column; height: auto; padding: 12px; gap: 10px; }
 }
+
+.plan-title { margin: 2px 0 0 !important; font-family: var(--serif, Georgia, serif); font-size: 18px !important; font-weight: 500 !important; color: var(--gold); }
+.plan-card .plan-head { align-items: flex-start; margin-bottom: 10px; cursor: default; }
+.plan-label { margin: 12px 0 6px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(243, 239, 228, 0.5); }
+.plan-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; color: rgba(243, 239, 228, 0.86); }
+.plan-dump { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.plan-sources { margin-top: 12px; }
+.plan-sources summary { cursor: pointer; }
+.plan-sources .plan { margin-top: 10px; }

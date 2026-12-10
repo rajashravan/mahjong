@@ -326,3 +326,133 @@ export function safestTiles(s: GameState, seat: number): { kind: number; danger:
   const kinds = [...new Set(p.hand)]
   return kinds.map((k) => ({ kind: k, danger: danger(s, seat, k) })).sort((a, b) => a.danger - b.danger)
 }
+
+export interface Strategy {
+  /** The hand this round is building toward, e.g. "Mixed one suit in Bamboo". */
+  title: string
+  /** Faan the plan is expected to reach, against the table minimum. */
+  target: number
+  why: string[]
+  steps: string[]
+  /** Tiles in hand the plan wants gone, most urgent first. */
+  dump: number[]
+}
+
+const uniq = (ks: number[]) => [...new Set(ks)].sort((a, b) => a - b)
+const listTiles = (ks: number[]) => ks.map(tileShort).join(' ')
+
+/** The long-term route to a legal win for this hand, and the reasoning behind it. */
+export function strategy(s: GameState, seat: number): Strategy {
+  const p = s.players[seat]
+  const min = s.rules.minFaan
+  const o = faanOutlook(s, seat)
+  const need = Math.max(0, min - o.secured)
+  const c = toCounts(p.hand)
+  const sw = seatWind(s, seat)
+  const closed = p.melds.every((m) => m.type === 'kong' && m.concealed)
+  const tiles = [...p.hand, ...p.melds.flatMap((m) => (m.type === 'chow' ? [m.kind, m.kind + 1, m.kind + 2] : [m.kind, m.kind, m.kind]))]
+  const bySuit = [0, 1, 2].map((su) => tiles.filter((k) => isSuited(k) && suitOf(k) === su).length)
+  const top = bySuit.indexOf(Math.max(...bySuit))
+  const suit = SUIT_NAMES[top]
+  const honors = tiles.filter(isHonor).length
+  const offHand = p.hand.filter((k) => isSuited(k) && suitOf(k) !== top)
+  const meldSuits = new Set(p.melds.filter((m) => isSuited(m.kind)).map((m) => suitOf(m.kind)))
+  const suitOpen = meldSuits.size === 0 || (meldSuits.size === 1 && meldSuits.has(top))
+  const values = valueHonors(sw, s.prevailing)
+  const valuePairs = values.filter((k) => c[k] === 2)
+  const securedLabels = o.lines.filter((l) => l.secured).map((l) => `${l.label} +${l.faan}`)
+  const haveLine = securedLabels.length ? `You have ${o.secured} faan locked in (${securedLabels.join(', ')}).` : 'You have no faan locked in yet.'
+  const plan = planFor(s, seat)
+  const loneHonors = p.hand.filter((k) => isHonor(k) && c[k] === 1)
+  const sh = shanten(c, p.melds.length)
+  const losesConcealed = closed && o.lines.some((l) => l.label === 'Concealed hand') && o.secured - 1 < min
+
+  // Enough faan already: the only job left is to finish quickly.
+  if (need === 0) {
+    const steps = ['Take the fastest discard every turn; shape beats style now.']
+    if (losesConcealed) steps.push('Stay concealed: claiming a discard costs your Concealed faan and drops you under the minimum.')
+    else steps.push('Claim pungs and chows that move you closer: an open hand still clears the minimum.')
+    steps.push('Throw lone honors and edge tiles early, while they are still safe.')
+    return {
+      title: 'Speed: win fast',
+      target: o.secured,
+      why: [haveLine, `That already meets the ${min}-faan minimum, so any finished shape is a legal win. Every turn spent chasing more faan is a turn someone else might win.`],
+      steps,
+      dump: uniq(loneHonors.filter((k) => !values.includes(k))),
+    }
+  }
+
+  const pure = honors === 0 && offHand.length <= 3
+  const oneSuitFaan = pure ? 7 : 3
+  const oneSuitOk = suitOpen && offHand.length <= 6 && o.secured + oneSuitFaan >= min
+  // All pungs only pays if the pairs are already there; one suit is usually the cheaper route.
+  if (plan.allPungs && p.melds.every((m) => m.type !== 'chow') && (!oneSuitOk || offHand.length > 3)) {
+    const pairs = uniq(p.hand.filter((k) => c[k] >= 2))
+    const singles = uniq(p.hand.filter((k) => c[k] === 1))
+    return {
+      title: 'All pungs',
+      target: o.secured + 3,
+      why: [
+        haveLine,
+        `You need ${need} more. You hold ${pairs.length} pair${pairs.length === 1 ? '' : 's'} or pungs (${listTiles(pairs)}), so four pungs and a pair is close. All pungs is worth 3 faan.`,
+        'Pungs can be claimed from anyone, so this hand fills fast once people start throwing your pairs.',
+      ],
+      steps: ['Pung every pair tile the moment someone throws it.', 'Never chow: one run kills the hand.', `Throw singles that can't pair up${singles.length ? `: ${listTiles(singles.slice(0, 5))}` : ''}.`],
+      dump: singles,
+    }
+  }
+
+  if (oneSuitOk) {
+    const offKinds = uniq(offHand)
+    const inSuit = bySuit[top] + honors
+    const why = [
+      haveLine,
+      `You need ${need} more. ${inSuit} of your ${tiles.length} tiles are ${suit.toLowerCase()}${honors ? ' or honors' : ''}, the most of any suit.`,
+      pure
+        ? `With no honors, an all-${suit.toLowerCase()} hand is Pure one suit: 7 faan, a big payout.`
+        : `A hand of only ${suit.toLowerCase()} and honors is Mixed one suit: 3 faan, which clears the minimum on its own.`,
+    ]
+    if (valuePairs.length)
+      why.push(valuePairs.length > 1 ? `Your ${listTiles(valuePairs)} pairs fit this hand and each adds a faan as a pung.` : `Your ${listTiles(valuePairs)} pair fits this hand and adds a faan as a pung.`)
+    const steps = [
+      offKinds.length ? `Throw your other suits first: ${listTiles(offKinds)}. Each one is a tile this hand can never use.` : `Your hand is already all ${suit.toLowerCase()}${honors ? ' and honors' : ''}: keep it that way.`,
+      pure ? 'Throw honors too: they would drop it to Mixed one suit (3).' : 'Keep honor pairs: they slot in as pungs or your eyes.',
+      `Claim ${suit.toLowerCase()} chows and pungs freely: one suit counts whether the hand is open or closed.`,
+    ]
+    const rival = s.players.find((q, i) => i !== seat && q.melds.filter((m) => isSuited(m.kind) && suitOf(m.kind) === top).length >= 2)
+    if (rival) steps.push(`Watch out: ${rival.name} is also collecting ${suit.toLowerCase()}, so fewer of your tiles will come out.`)
+    return { title: `${pure ? 'Pure' : 'Mixed'} one suit in ${suit}`, target: o.secured + oneSuitFaan, why, steps, dump: offKinds }
+  }
+
+  if (valuePairs.length && o.secured + valuePairs.length >= min) {
+    const names = valuePairs.map(tileName).join(' and ')
+    return {
+      title: 'Value pungs',
+      target: o.secured + valuePairs.length,
+      why: [haveLine, `You need ${need} more. Your ${names} pair${valuePairs.length > 1 ? 's are' : ' is'} worth a faan each as a pung, enough to reach the minimum.`, 'One-suit is too far: your tiles are spread across suits.'],
+      steps: [`Keep your ${names} pair${valuePairs.length > 1 ? 's' : ''} no matter what.`, 'Pung one the moment anyone throws it: claiming from anyone is allowed for pungs.', 'Build the rest for speed: chows are fine.'],
+      dump: uniq(loneHonors.filter((k) => !values.includes(k))),
+    }
+  }
+
+  // No route clears the minimum yet: lean toward the strongest option and keep the hand flexible.
+  const handSuits = [0, 1, 2].filter((su) => su !== top && p.hand.some((k) => isSuited(k) && suitOf(k) === su))
+  const weak = handSuits.sort((a, b) => bySuit[a] - bySuit[b])[0]
+  const why = [
+    haveLine,
+    `You need ${need} more and nothing gets there yet: your tiles are spread across suits${valuePairs.length ? '' : ' with no value-honor pairs'}.`,
+    `${suit} is your longest suit (${bySuit[top]} tiles), so it's the cheapest suit to build a one-suit hand around.`,
+  ]
+  if (sh >= 4) why.push(`You are ${sh} tiles from ready: this hand may not win. Don't feed anyone while you rebuild.`)
+  return {
+    title: `Rebuild toward ${suit}`,
+    target: o.secured + 3,
+    why,
+    steps: [
+      weak === undefined ? 'Throw lone honors that score nothing for you first.' : `Throw your weakest suit first: ${SUIT_NAMES[weak].toLowerCase()} (${listTiles(uniq(p.hand.filter((k) => isSuited(k) && suitOf(k) === weak)))}).`,
+      'Keep dragon and seat or round wind pairs: each one can become a faan.',
+      'Don\'t claim chows: an open, spread-out hand can never reach the minimum.',
+    ],
+    dump: weak === undefined ? uniq(loneHonors.filter((k) => !values.includes(k))) : uniq(p.hand.filter((k) => isSuited(k) && suitOf(k) === weak)),
+  }
+}
