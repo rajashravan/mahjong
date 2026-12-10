@@ -271,6 +271,13 @@ button.tile:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
 .coach-card p:last-child { margin-bottom: 0; }
 .coach-card.hero { background: linear-gradient(160deg, rgba(226, 196, 132, 0.12), rgba(226, 196, 132, 0.02)); border-color: var(--line-strong); }
 .win-hero { border-color: var(--gold) !important; }
+.mode-card { border-color: rgba(239, 125, 109, 0.5); background: rgba(239, 125, 109, 0.08); }
+.mode-card.mode-balance { border-color: rgba(226, 196, 132, 0.45); background: rgba(226, 196, 132, 0.07); }
+.mode-card p { margin: 6px 0 0; }
+.risk { font-weight: 600; font-size: 11.5px; }
+.risk-safe { color: var(--win); }
+.risk-some { color: var(--gold); }
+.risk-risky { color: var(--lose); }
 .big-call { display: block; font-family: var(--serif); font-size: 26px; color: var(--gold-2); font-weight: 700; margin: 2px 0 6px; }
 .status-line { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .shanten-pill { padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; }

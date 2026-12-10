@@ -26,6 +26,8 @@ export interface DiscardEval {
   effShanten: number
   /** What we rank by within a shanten: winning tiles when ready, else accepted tiles. */
   metric: number
+  /** 0 (safe) to 1: how likely this discard is to hand someone a win. */
+  danger: number
 }
 
 /** Waits of a 3n+1 hand, with the faan each wait would score. */
@@ -57,14 +59,15 @@ export function evaluateDiscards(s: GameState, seat: number): DiscardEval[] {
   const visible = visibleTo(s, seat)
   const opts = discardOptions(toCounts(p.hand), p.melds.length, visible)
   const evals = opts.map((o): DiscardEval => {
-    if (o.shanten !== 0) return { ...o, effShanten: o.shanten, metric: o.total }
+    const dz = danger(s, seat, o.kind)
+    if (o.shanten !== 0) return { ...o, effShanten: o.shanten, metric: o.total, danger: dz }
     const hand13 = [...p.hand]
     hand13.splice(hand13.indexOf(o.kind), 1)
     const waits = waitInfo(hand13, s, seat, visible)
     // Self-draw-only waits are worth about a third: you'd need to draw it yourself.
     const winTiles = waits.reduce((a, w) => a + (w.okDiscard ? w.left : w.okSelf ? w.left / 3 : 0), 0)
     const anyOk = waits.some((w) => w.okDiscard || w.okSelf)
-    return { ...o, waits, winTiles, effShanten: anyOk ? 0 : 1, metric: anyOk ? winTiles : o.total / 4 }
+    return { ...o, waits, winTiles, effShanten: anyOk ? 0 : 1, metric: anyOk ? winTiles : o.total / 4, danger: dz }
   })
   return evals.sort((a, b) => a.effShanten - b.effShanten || b.metric - a.metric || a.kind - b.kind)
 }
@@ -79,6 +82,106 @@ export function gradeDiscard(evals: DiscardEval[], chosen: number): { grade: Gra
   if (ch.metric >= best.metric * 0.8 || best.metric - ch.metric <= 2) return { grade: 'close', chosen: ch, best }
   return { grade: 'mistake', chosen: ch, best }
 }
+
+export type Mode = 'attack' | 'balance' | 'defend'
+
+export interface DiscardAdvice {
+  mode: Mode
+  /** The coach's pick. */
+  pick: DiscardEval
+  /** The fastest discard, ignoring danger. */
+  fastest: DiscardEval
+  /** 0–1: how likely it is that someone is ready. */
+  threat: number
+  /** Why the coach switched off pure speed (empty when attacking). */
+  reason: string
+}
+
+/** How likely it is that an opponent is ready, from public information. */
+export function threatLevel(s: GameState, seat: number): { level: number; who?: string } {
+  let level = s.wall.length < 16 ? 0.7 : s.wall.length < 28 ? 0.4 : 0
+  let who: string | undefined
+  s.players.forEach((q, i) => {
+    if (i === seat) return
+    const suits = new Set(q.melds.filter((m) => isSuited(m.kind)).map((m) => suitOf(m.kind)))
+    const l = q.melds.length >= 3 ? 1 : q.melds.length === 2 && suits.size === 1 ? 0.6 : q.melds.length === 2 ? 0.45 : 0
+    if (l > level || (l === level && l > 0 && !who)) {
+      level = Math.max(level, l)
+      who = q.name
+    }
+  })
+  return { level, who }
+}
+
+const safest = (list: DiscardEval[]) =>
+  [...list].sort((a, b) => a.danger - b.danger || a.effShanten - b.effShanten || b.metric - a.metric)[0]
+
+/**
+ * Speed vs safety. Attack (pure efficiency) unless someone looks ready; then
+ * fold to the safest tile when far from winning, or take the safer of near-equal fast discards.
+ */
+export function adviseDiscard(s: GameState, seat: number, evals: DiscardEval[]): DiscardAdvice {
+  const fastest = evals[0]
+  const { level, who } = threatLevel(s, seat)
+  const them = who ?? 'someone'
+  const attack: DiscardAdvice = { mode: 'attack', pick: fastest, fastest, threat: level, reason: '' }
+  if (level < 0.6) return attack
+  const safe = safest(evals)
+  if (fastest.effShanten >= 2) {
+    if (safe.kind === fastest.kind) return attack
+    return {
+      mode: 'defend', pick: safe, fastest, threat: level,
+      reason: `${them === 'someone' ? 'Someone' : them} is probably ready and you're ${fastest.effShanten} away. You won't win this hand, so stop feeding it: throw the safest tile.`,
+    }
+  }
+  if (fastest.effShanten === 1) {
+    const near = evals.filter((e) => e.effShanten === 1 && e.metric >= fastest.metric * 0.6)
+    const pick = safest(near)
+    if (fastest.danger >= 0.6 && pick.danger >= 0.5 && safe.danger < 0.15)
+      return { mode: 'defend', pick: safe, fastest, threat: level, reason: `Every fast discard is dangerous with ${them} likely ready. Fold: one step from ready isn't worth dealing in.` }
+    if (pick.kind === fastest.kind) return attack
+    return { mode: 'balance', pick, fastest, threat: level, reason: `${them === 'someone' ? 'Someone' : them} may be ready. ${tileShort(pick.kind)} keeps you one step from ready almost as well as ${tileShort(fastest.kind)}, and it's safer.` }
+  }
+  // Ready: push, unless the wait is nearly dead and the discard is risky.
+  if ((fastest.winTiles ?? 0) < 2 && fastest.danger >= 0.6) {
+    const readySafe = safest(evals.filter((e) => e.effShanten === 0))
+    const pick = readySafe.danger < 0.4 ? readySafe : safe
+    if (pick.kind !== fastest.kind)
+      return { mode: pick.effShanten === 0 ? 'balance' : 'defend', pick, fastest, threat: level, reason: `Your wait has almost no tiles left and ${tileShort(fastest.kind)} is risky against ${them}. Play safe.` }
+  }
+  return attack
+}
+
+/** Grade a discard against the coach's advice. */
+export function gradeAdvice(adv: DiscardAdvice, evals: DiscardEval[], chosen: number): { grade: Grade; chosen: DiscardEval; best: DiscardEval } {
+  if (adv.mode === 'attack') return gradeDiscard(evals, chosen)
+  const ch = evals.find((e) => e.kind === chosen)!
+  const best = adv.pick
+  if (ch.kind === best.kind || (ch.danger <= best.danger + 0.05 && ch.effShanten <= best.effShanten)) return { grade: 'correct', chosen: ch, best }
+  if (ch.danger <= best.danger + 0.15) return { grade: 'close', chosen: ch, best }
+  return { grade: 'mistake', chosen: ch, best }
+}
+
+/** Why a tile is (or isn't) safe to throw right now. */
+export function safetyReason(s: GameState, seat: number, kind: number): string {
+  const seen = visibleTo(s, seat)[kind]
+  const name = tileShort(kind)
+  const { who } = threatLevel(s, seat)
+  const threat = s.players.find((q) => q.name === who)
+  const reasons: string[] = []
+  if (threat?.discards.includes(kind)) reasons.push(`${who} already threw ${name} away, so they're unlikely to want it`)
+  if (seen >= 3) reasons.push(`${seen} copies of ${name} are already out: nobody can pung it and few hands can use the last one`)
+  if (threat) {
+    const suits = new Set(threat.melds.filter((m) => isSuited(m.kind)).map((m) => suitOf(m.kind)))
+    if (threat.melds.length >= 2 && suits.size === 1 && isSuited(kind) && !suits.has(suitOf(kind)))
+      reasons.push(`${who} is collecting ${SUIT_NAMES[[...suits][0]].toLowerCase()}; ${name} isn't`)
+    else if (threat.melds.length >= 2 && suits.size === 1 && isSuited(kind)) reasons.push(`${who} is collecting ${SUIT_NAMES[suitOf(kind)].toLowerCase()}: ${name} is exactly what they want`)
+  }
+  if (!reasons.length) reasons.push(isHonor(kind) ? `Honors only win as a pair or pung, so they fit fewer waits` : isTerminal(kind) ? `1s and 9s fit fewer waits than middle tiles` : `Middle tiles fit the most waits, so they're the riskiest`)
+  return reasons.join('. ')
+}
+
+export const riskLabel = (d: number) => (d < 0.15 ? 'Safe' : d < 0.4 ? 'Some risk' : 'Risky')
 
 export const shantenLabel = (n: number) =>
   n < 0 ? 'Complete hand' : n === 0 ? 'Ready (1 tile from winning)' : `${n} away from ready`

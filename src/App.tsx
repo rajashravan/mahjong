@@ -5,7 +5,7 @@ import { Learn } from './components/Learn'
 import { ResultPanel, SettingsModal, StatsModal, Toggle } from './components/Modals'
 import { Felt, handOrder, type TileMark } from './components/Table'
 import { Tile } from './components/Tile'
-import { claimAdvice, claimLabel, evaluateDiscards, fmtTiles, gradeDiscard, tileReason } from './engine/coach'
+import { adviseDiscard, claimAdvice, claimLabel, evaluateDiscards, fmtTiles, gradeAdvice, riskLabel, safetyReason, tileReason } from './engine/coach'
 import { gameReducer, newGame, waitingOnHuman } from './engine/game'
 import type { DrillId } from './engine/quiz'
 import { canWin, type Claim, claimOptions, type GameState, HUMAN, kongOptions, robOptions } from './engine/table'
@@ -74,9 +74,10 @@ export function App() {
   const claimOpts = useMemo(() => (s.phase === 'robkong' ? robOptions(s, HUMAN) : claimOptions(s, HUMAN)), [s])
   const claimWindow = claimOpts.length > 0 && s.humanClaim === undefined
   const evals = useMemo(() => (myTurn ? evaluateDiscards(s, HUMAN) : undefined), [s, myTurn])
+  const advice = useMemo(() => (evals ? adviseDiscard(s, HUMAN, evals) : undefined), [s, evals])
   const selfWin = useMemo(() => (myTurn && !s.mustDiscard ? canWin(s, HUMAN, 'self') : undefined), [s, myTurn])
   const kongs = useMemo(() => kongOptions(s, HUMAN), [s])
-  const advice = useMemo(() => (claimWindow ? claimAdvice(s, HUMAN) : undefined), [s, claimWindow])
+  const claimTip = useMemo(() => (claimWindow ? claimAdvice(s, HUMAN) : undefined), [s, claimWindow])
   const reveal = prefs.beginner && (!prefs.quiz || peek)
 
   // A new decision point hides the advice again in quiz mode.
@@ -118,14 +119,20 @@ export function App() {
 
   const discard = useCallback(
     (k: number) => {
-      if (!myTurn || !evals) return
-      const g = gradeDiscard(evals, k)
+      if (!myTurn || !evals || !advice) return
+      const g = gradeAdvice(advice, evals, k)
       const { chosen, best } = g
       const lines: string[] = []
       let grade = g.grade
       if (selfWin) {
         grade = 'mistake'
         lines.push(`You had a complete hand worth ${selfWin.faan} faan. Declare Mahjong instead of discarding.`)
+      } else if (advice.mode !== 'attack') {
+        if (g.grade === 'correct') lines.push(`${tileShort(k)} was ${riskLabel(chosen.danger).toLowerCase()}. ${advice.reason}`)
+        else {
+          lines.push(`${tileShort(k)} is ${riskLabel(chosen.danger).toLowerCase()} right now. ${tileShort(best.kind)} was ${riskLabel(best.danger).toLowerCase()}: ${safetyReason(s, HUMAN, best.kind)}.`)
+          lines.push(advice.reason)
+        }
       } else if (g.grade === 'correct') {
         lines.push(
           chosen.effShanten === 0
@@ -149,7 +156,7 @@ export function App() {
       setHover(undefined)
       dispatch({ type: 'DISCARD', kind: k })
     },
-    [myTurn, evals, selfWin, log, s],
+    [myTurn, evals, advice, selfWin, log, s],
   )
 
   const claim = useCallback(
@@ -229,14 +236,15 @@ export function App() {
   }, [tab, modal, s, claimWindow, claimOpts, claim, myTurn, selfWin, kongs, selected, discard, nextHand])
 
   const marks = useMemo(() => {
-    if (!evals || !reveal) return undefined
+    if (!evals || !advice || !reveal) return undefined
     const m = new Map<number, TileMark>()
     for (const e of evals) {
-      const g = gradeDiscard(evals, e.kind).grade
-      m.set(e.kind, { tone: g === 'correct' ? 'best' : g === 'close' ? 'close' : e.effShanten > evals[0].effShanten ? 'bad' : 'ok', label: e.kind === evals[0].kind ? 'Best' : undefined })
+      const g = gradeAdvice(advice, evals, e.kind).grade
+      const label = e.kind === advice.pick.kind ? (advice.mode === 'attack' ? 'Best' : 'Safe') : undefined
+      m.set(e.kind, { tone: g === 'correct' ? 'best' : g === 'close' ? 'close' : e.effShanten > advice.pick.effShanten || advice.mode !== 'attack' ? 'bad' : 'ok', label })
     }
     return m
-  }, [evals, reveal])
+  }, [evals, advice, reveal])
 
   const onDrill = useCallback((id: DrillId, correct: boolean) => setStats((st) => recordDrill(st, id, correct)), [])
 
@@ -294,7 +302,7 @@ export function App() {
               selfWin={!!selfWin}
               selfWinFaan={selfWin?.faan}
               kongs={kongs}
-              recommended={reveal && advice ? advice.best : undefined}
+              recommended={reveal && claimTip ? claimTip.best : undefined}
               onWin={() => dispatch({ type: 'WIN' })}
               onKong={(k) => dispatch({ type: 'KONG', kind: k })}
               onClaim={claim}
@@ -305,7 +313,8 @@ export function App() {
               s={s}
               evals={evals}
               selfWin={selfWin}
-              claim={advice}
+              claim={claimTip}
+              advice={advice}
               hover={hover}
               quiz={prefs.quiz}
               peek={peek}

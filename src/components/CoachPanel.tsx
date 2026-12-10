@@ -1,4 +1,4 @@
-import { type ClaimAdvice, type DiscardEval, faanOutlook, fmtTiles, type Grade, safestTiles, shantenLabel, threats, tileReason } from '../engine/coach'
+import { type ClaimAdvice, type DiscardAdvice, type DiscardEval, riskLabel, safetyReason, faanOutlook, fmtTiles, type Grade, safestTiles, shantenLabel, threats, tileReason } from '../engine/coach'
 import type { Score } from '../engine/scoring'
 import { type GameState, HUMAN } from '../engine/table'
 import { tileName, tileShort } from '../engine/tiles'
@@ -16,6 +16,7 @@ export interface Feedback {
 interface Props {
   s: GameState
   evals?: DiscardEval[]
+  advice?: DiscardAdvice
   selfWin?: Score
   claim?: ClaimAdvice
   hover?: number
@@ -54,7 +55,7 @@ export function CoachPanel(p: Props) {
       <div className="coach-body">
         {p.feedback && <FeedbackCard f={p.feedback} />}
 
-        {myTurn && p.evals && (reveal ? <TurnCoach {...p} evals={p.evals} /> : <QuizPrompt text="Pick your discard, then I'll grade it." onPeek={p.onPeek} />)}
+        {myTurn && p.evals && p.advice && (reveal ? <TurnCoach {...p} evals={p.evals} advice={p.advice} /> : <QuizPrompt text="Pick your discard, then I'll grade it." onPeek={p.onPeek} />)}
 
         {p.claim && (reveal ? <ClaimCoach s={p.s} a={p.claim} /> : <QuizPrompt text="Claim it or pass? Decide, then I'll tell you what I'd do." onPeek={p.onPeek} />)}
 
@@ -120,12 +121,13 @@ function QuizPrompt({ text, onPeek }: { text: string; onPeek: () => void }) {
   )
 }
 
-function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] }) {
-  const best = evals[0]
-  const top = evals.slice(0, 3)
+function TurnCoach({ s, evals, advice, selfWin, hover }: Props & { evals: DiscardEval[]; advice: DiscardAdvice }) {
+  const best = advice.pick
+  const showRisk = advice.threat >= 0.6
+  const top = [best, ...evals.filter((e) => e.kind !== best.kind)].slice(0, showRisk ? 4 : 3)
   const hovered = hover !== undefined ? evals.find((e) => e.kind === hover) : undefined
   const focus = hovered ?? best
-  const now = best.shanten
+  const now = advice.fastest.shanten
   const ready = focus.waits && focus.effShanten === 0
   return (
     <>
@@ -138,13 +140,19 @@ function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] 
           </p>
         </section>
       )}
+      {advice.mode !== 'attack' && (
+        <section className={`coach-card mode-card mode-${advice.mode}`}>
+          <span className="eyebrow">{advice.mode === 'defend' ? 'Defend' : 'Play it safe'}</span>
+          <p>{advice.reason}</p>
+        </section>
+      )}
       <section className="coach-card hero">
         <div className="status-line">
           <span className={`shanten-pill s${Math.min(Math.max(now, 0), 3)}`}>{now <= 0 ? 'Ready' : `${now} away`}</span>
-          <span className="muted small">after your best discard</span>
+          <span className="muted small">after the fastest discard</span>
         </div>
         <div className="best-move">
-          <span className="eyebrow">{hovered && hovered.kind !== best.kind ? `If you discard ${tileShort(hovered.kind)}` : 'Best discard'}</span>
+          <span className="eyebrow">{hovered && hovered.kind !== best.kind ? `If you discard ${tileShort(hovered.kind)}` : advice.mode === 'attack' ? 'Best discard' : 'Safest discard'}</span>
           <div className="best-row">
             <Tile kind={focus.kind} size="md" />
             <div>
@@ -157,7 +165,8 @@ function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] 
           </div>
         </div>
         <ul className="why">
-          <li>{tileReason(s, HUMAN, focus.kind)}.</li>
+          <li>{advice.mode !== 'attack' ? safetyReason(s, HUMAN, focus.kind) : tileReason(s, HUMAN, focus.kind)}.</li>
+          {showRisk && <li className={focus.danger >= 0.4 ? 'neg' : ''}>Deal-in risk: {riskLabel(focus.danger).toLowerCase()}.</li>}
           {hovered && hovered.kind !== best.kind && <li>Best is {tileShort(best.kind)}: {best.effShanten === 0 ? `${fmtTiles(best.winTiles ?? 0)} to win` : `accepts ${best.total}`}.</li>}
           {focus.shanten === 0 && focus.effShanten > 0 && <li>Ready, but no wait reaches the {s.rules.minFaan}-faan minimum yet.</li>}
         </ul>
@@ -187,6 +196,7 @@ function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] 
               <th>Discard</th>
               <th>Leaves</th>
               <th className="num">Tiles</th>
+              {showRisk && <th>Risk</th>}
             </tr>
           </thead>
           <tbody>
@@ -199,6 +209,7 @@ function TurnCoach({ s, evals, selfWin, hover }: Props & { evals: DiscardEval[] 
                 </td>
                 <td>{e.effShanten === 0 ? 'Ready' : e.shanten === 0 ? 'Ready (no faan)' : `${e.shanten} away`}</td>
                 <td className="num">{e.effShanten === 0 ? `${Math.round((e.winTiles ?? 0) * 10) / 10} win` : e.total}</td>
+                {showRisk && <td className={`risk risk-${riskLabel(e.danger).split(' ')[0].toLowerCase()}`}>{riskLabel(e.danger)}</td>}
               </tr>
             ))}
           </tbody>
